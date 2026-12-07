@@ -43,6 +43,7 @@
   #placebar p{font-size:13px; color:var(--mut); margin-bottom:10px; text-align:center;}
   #placebar .row{display:flex; gap:8px;}
 
+  .hcone{width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:16px solid #2563eb;opacity:.9;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4));}
   #gpsmsg{position:fixed; left:12px; right:12px; bottom:calc(96px + env(safe-area-inset-bottom)); z-index:650; display:none;
     background:#fff; border-radius:16px; box-shadow:0 6px 24px rgba(0,0,0,.25); padding:14px; border-left:4px solid var(--accent);}
   #gpsmsg b{font-size:14px;}
@@ -200,7 +201,7 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
   var state = load();
   var myPos = null, follow = true, watchId = null;
   var placing = null, editingId = null;
-  var markers = {}, nearLine = null, meMarker = null, meAcc = null;
+  var markers = {}, nearLine = null, meMarker = null, meAcc = null, meHead = null, trail = [], trailLine = null, wakeLock = null;
 
   var map = L.map("map", {zoomControl:false, attributionControl:true})
     .setView(state.view || GHAZIABAD, state.zoom || 14);
@@ -367,10 +368,21 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
   };
 
   /* ---------- live location ---------- */
-  function drawMe(lat,lng,acc){
+  function drawMe(lat,lng,acc,heading){
     myPos=[lat,lng];
     if(meMarker){ meMarker.setLatLng(myPos); } else {
       meMarker=L.circleMarker(myPos,{radius:8,color:"#fff",weight:3,fillColor:"#2563eb",fillOpacity:1}).addTo(map);
+    }
+    if(heading!=null && !isNaN(heading)){
+      var ic=L.divIcon({className:"",iconSize:[18,16],iconAnchor:[9,22],html:'<div class="hcone" style="transform:rotate('+heading+'deg)"></div>'});
+      if(meHead){ meHead.setLatLng(myPos); meHead.setIcon(ic); }
+      else meHead=L.marker(myPos,{icon:ic,interactive:false}).addTo(map);
+    }
+    var last=trail.length?trail[trail.length-1]:null;
+    if(!last || km(last,myPos)>0.005){
+      trail.push(myPos); if(trail.length>800) trail=trail.slice(-800);
+      if(trailLine){ trailLine.setLatLngs(trail); }
+      else trailLine=L.polyline(trail,{color:"#2563eb",weight:3,opacity:.55}).addTo(map);
     }
     if(acc && acc<200){
       if(meAcc){ meAcc.setLatLng(myPos).setRadius(acc); }
@@ -384,7 +396,7 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
     if(!navigator.geolocation){ showGpsMsg(); return; }
     navigator.geolocation.getCurrentPosition(function(p){
       hideGpsMsg();
-      drawMe(p.coords.latitude,p.coords.longitude,p.coords.accuracy);
+      drawMe(p.coords.latitude,p.coords.longitude,p.coords.accuracy,p.coords.heading);
       if(cb) cb();
     }, function(){ showGpsMsg(); }, {enableHighAccuracy:true, timeout:12000});
   }
@@ -393,7 +405,7 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
     if(watchId!=null) return;
     watchId=navigator.geolocation.watchPosition(function(p){
       hideGpsMsg();
-      drawMe(p.coords.latitude,p.coords.longitude,p.coords.accuracy);
+      drawMe(p.coords.latitude,p.coords.longitude,p.coords.accuracy,p.coords.heading);
     }, function(){ /* silent: the one-shot locate shows the panel */ }, {enableHighAccuracy:true, maximumAge:5000, timeout:20000});
   }
   document.getElementById("gpsRetry").onclick=function(){ hideGpsMsg(); startWatch(); locateOnce(); };
@@ -664,10 +676,22 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
       localStorage.setItem(LS_KEY+"-seen","1");
     };
   }
+  function keepAwake(){
+    if(!("wakeLock" in navigator)) return;
+    navigator.wakeLock.request("screen").then(function(l){ wakeLock=l; }).catch(function(){});
+  }
+  document.addEventListener("pointerdown", function once(){
+    document.removeEventListener("pointerdown", once);
+    keepAwake();
+  });
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState==="visible" && wakeLock===null) keepAwake();
+    if(document.visibilityState==="visible" && wakeLock && wakeLock.released) keepAwake();
+  });
   gpsBtn.classList.add("follow");
   startWatch();
   locateOnce();
 })();
 </script>
 </body>
-</html>
+  </html>
