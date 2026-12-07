@@ -368,10 +368,11 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
     if(myPos){ map.setView(myPos, Math.max(map.getZoom(),17)); toast("Pin moved to your GPS position"); }
     else locateOnce(function(){ toast("Pin moved to your GPS position"); });
   };
+  var pendingPrefill=null;
   document.getElementById("placeNext").onclick=function(){
     var c=map.getCenter(), type=placing.type;
     endPlace();
-    if(type==="shop") openShopForm(null,{lat:c.lat,lng:c.lng});
+    if(type==="shop"){ var pf=pendingPrefill; pendingPrefill=null; openShopForm(null,{lat:c.lat,lng:c.lng},pf); }
     else openSiteForm(null,{lat:c.lat,lng:c.lng});
   };
 
@@ -462,9 +463,9 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
     });
   }
 
-  function openShopForm(shop,pos){
+  function openShopForm(shop,pos,prefill){
     editingId = shop?shop.id:null;
-    var s = shop||{name:"",area:"",onGmaps:"",prices:[{brand:"",price:""}],notes:"",lat:pos.lat,lng:pos.lng};
+    var s = shop||Object.assign({name:"",area:"",onGmaps:"",prices:[{brand:"",price:""}],notes:"",addr:"",gurl:"",src:null,lat:pos.lat,lng:pos.lng},prefill||{});
     var html='<h2>'+(shop?"Edit shop":"Add shop")+'</h2>'+
       '<label class="f">Shop name</label><input type="text" id="fName" placeholder="e.g. Sharma Building Material" value="'+esc(s.name)+'">'+
       '<label class="f">Area</label>'+chipGroup("area",AREAS,s.area)+
@@ -497,9 +498,9 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
         onGmaps: chipVal("gmaps"),
         prices: prices,
         notes: document.getElementById("fNotes").value.trim(),
-        addr: shop?(shop.addr||""):"",
-        gurl: shop?(shop.gurl||""):"",
-        src: shop?(shop.src||null):null,
+        addr: s.addr||"",
+        gurl: s.gurl||"",
+        src: s.src||null,
         visited: true,
         lat: s.lat, lng: s.lng,
         updated: new Date().toISOString()
@@ -616,7 +617,61 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
       document.getElementById("exportDone").onclick=closeSheet;
     }
   };
-  document.getElementById("importBtn").onclick=function(){ document.getElementById("importFile").click(); };
+  function importShopEntry(sh){
+    if(sh.editId){
+      var ex=state.shops.find(function(x){return x.id===sh.editId;});
+      if(ex){
+        var m=Object.assign({},ex);
+        if(sh.name)m.name=sh.name;
+        if(sh.area)m.area=sh.area;
+        if(sh.prices&&sh.prices.length)m.prices=sh.prices;
+        if(sh.notes)m.notes=sh.notes;
+        if(sh.addr)m.addr=sh.addr;
+        openShopForm(m,{lat:ex.lat,lng:ex.lng});
+        return;
+      }
+    }
+    var pre={name:sh.name||"",area:sh.area||"",onGmaps:sh.onGmaps||"",
+      prices:(sh.prices&&sh.prices.length?sh.prices:[{brand:"",price:""}]),
+      notes:sh.notes||"",addr:sh.addr||"",gurl:sh.gurl||"",src:sh.src||null};
+    if(sh.lat&&sh.lng){ openShopForm(null,{lat:Number(sh.lat),lng:Number(sh.lng)},pre); }
+    else { pendingPrefill=pre; startPlace("shop"); if(sh.hintLat&&sh.hintLng) map.setView([Number(sh.hintLat),Number(sh.hintLng)],17); toast("Drag the map so the pin sits on the shop, then tap Next"); }
+  }
+  function importPayload(d){
+    var shops=d.shops||(d.name?[d]:[]), sites=d.sites||[];
+    var ni=0;
+    sites.forEach(function(st){ if(st.lat&&st.lng&&st.name&&!state.sites.find(function(x){return x.id===st.id;})){state.sites.push(st); ni++;} });
+    var direct=[], interactive=[];
+    shops.forEach(function(sh){
+      if(!sh.name) return;
+      if(sh.editId){ interactive.push(sh); return; }
+      if(sh.id&&state.shops.find(function(x){return x.id===sh.id;})) return;
+      if(sh.lat&&sh.lng&&!sh.confirm) direct.push(sh); else interactive.push(sh);
+    });
+    direct.forEach(function(sh){ if(!sh.id)sh.id=uid(); if(sh.visited===undefined)sh.visited=true; state.shops.push(sh); ni++; });
+    if(ni){ save(); renderMarkers(); renderList(); toast("Imported "+ni+" entr"+(ni===1?"y":"ies")); }
+    if(interactive.length) importShopEntry(interactive[0]);
+    if(!ni&&!interactive.length) toast("Nothing new to import");
+  }
+  function decodeAddLink(t){
+    var b=t.replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4)b+="=";
+    return JSON.parse(decodeURIComponent(escape(atob(b))));
+  }
+  document.getElementById("importBtn").onclick=function(){
+    openSheet('<h2>Import</h2><p class="meta">Paste the text or the cement-map link you received on WhatsApp, or choose a backup file.</p>'+
+      '<textarea rows="6" id="impText" placeholder="Paste here"></textarea>'+
+      '<div class="actions"><button class="btn ghost" id="impFileBtn">Choose file</button><button class="btn primary" id="impGo">Import</button></div>');
+    document.getElementById("impFileBtn").onclick=function(){ document.getElementById("importFile").click(); };
+    document.getElementById("impGo").onclick=function(){
+      var t=document.getElementById("impText").value.trim();
+      if(!t){ toast("Paste something first"); return; }
+      try{
+        var d, hi=t.indexOf("#add=");
+        if(hi>=0) d=decodeAddLink(t.slice(hi+5)); else d=JSON.parse(t);
+        closeSheet(); importPayload(d);
+      }catch(e){ toast("Could not read that text"); }
+    };
+  };
   document.getElementById("importFile").addEventListener("change",function(e){
     var f=e.target.files[0]; if(!f) return;
     var r=new FileReader();
@@ -674,6 +729,17 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
 
   /* ---------- boot ---------- */
   mergePreloaded();
+  /* ---------- import via link ---------- */
+  (function(){
+    var h=location.hash||"";
+    if(h.indexOf("#add=")!==0) return;
+    try{
+      var d=decodeAddLink(h.slice(5));
+      history.replaceState(null,"",location.pathname+location.search);
+      importPayload(d);
+    }catch(e){ toast("That import link did not work"); }
+  })();
+
   document.querySelector("#hint p").innerHTML = document.querySelector("#hint p").innerHTML.replace("PRELOAD_NOTE", "The map already has "+PRELOADED.length+" building-material shops from Google Maps and OpenStreetMap, prices not collected yet.");
   renderMarkers();
   map.on("moveend",function(){ if(!placing) save(); });
