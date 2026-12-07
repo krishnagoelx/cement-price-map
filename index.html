@@ -113,7 +113,14 @@
   #hint h2{font-size:17px; margin-bottom:8px;}
   #hint p{font-size:14px; color:var(--mut); line-height:1.7; margin-bottom:14px;}
   #hint b{color:var(--ink);}
-.leaflet-control-layers-toggle{ margin-top:52px; }
+.leaflet-control-layers-toggle{ margin-top:100px; }
+  #searchbar{position:fixed; top:calc(52px + env(safe-area-inset-top)); left:12px; right:12px; z-index:500; display:flex; gap:8px;}
+  #searchbar input{flex:1; border:1.5px solid var(--line); border-radius:12px; padding:10px 14px; font-size:15px; outline:none; background:#fff; box-shadow:0 2px 10px rgba(0,0,0,.12);}
+  #searchbar button{border:none; border-radius:12px; padding:0 16px; font-size:15px; font-weight:700; background:var(--accent); color:#fff; cursor:pointer; box-shadow:0 2px 10px rgba(0,0,0,.12);}
+  #searchRes{position:absolute; top:calc(100% + 6px); left:0; right:0; background:#fff; border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.22); max-height:38vh; overflow-y:auto; display:none; z-index:501;}
+  .sritem{padding:12px 14px; font-size:14px; border-bottom:1px solid var(--line); cursor:pointer;}
+  .sritem:last-child{border-bottom:none;}
+  #gpsmsg #gpsErrDetail{color:#b91c1c; font-weight:600;}
 </style>
 </head>
 <body>
@@ -126,6 +133,12 @@
   <button class="iconbtn" id="listBtn">List</button>
 </div>
 
+<div id="searchbar">
+  <input type="text" id="searchIn" placeholder="Search area or landmark, or paste map link / lat,lng" enterkeyhint="search">
+  <button id="searchGo">Go</button>
+  <div id="searchRes"></div>
+</div>
+
 <div id="fabs">
   <button class="fab gps" id="gpsBtn" title="Follow my location"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle class="dotc" cx="12" cy="12" r="2.5" fill="#2563eb" stroke="none"/><line x1="12" y1="1.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22.5"/><line x1="1.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22.5" y2="12"/></svg></button>
   <button class="fab site" id="addSiteBtn">+ Site</button>
@@ -135,20 +148,21 @@
 <div id="crosshair"><div class="pin" id="crossPin"></div><div class="dot"></div></div>
 
 <div id="placebar">
-  <p id="placeHint">Move the map so the pin sits exactly on the shop, then tap Next.</p>
+  <p id="placeHint">Drag the pin with your finger, or tap the map, so it sits exactly on the shop. Then tap Confirm pin.</p>
   <div class="row">
     <button class="btn ghost" id="cancelPlace">Cancel</button>
     <button class="btn ghost" id="placeGps">Use my GPS</button>
-    <button class="btn primary" id="placeNext">Next</button>
+    <button class="btn primary" id="placeNext">Confirm pin</button>
   </div>
 </div>
 
 <div id="gpsmsg">
   <b>Can't get your location</b>
-  <p>You can still add every shop: tap <b>+ Shop</b> and drag the map so the pin sits on the shop. GPS only makes it faster.<br><br>
-  To turn GPS on: if you opened this inside WhatsApp, open it in Safari instead (share icon &gt; Open in Safari) and tap <b>Allow</b> when it asks for location. Or on the iPhone: Settings &gt; Privacy &amp; Security &gt; Location Services &gt; Safari Websites &gt; While Using the App.</p>
+  <p id="gpsErrDetail"></p>
+  <p>You can still add every shop without GPS: tap <b>+ Shop</b>, then drag the pin with your finger (or tap the map) so it sits on the shop, and tap Confirm pin. You can also type a landmark or colony in the search box above to jump there.<br><br>
+  To fix GPS: if you opened this inside WhatsApp, open it in Safari instead (share icon &gt; Open in Safari) and tap <b>Allow</b> when it asks for location. On the iPhone: Settings &gt; Privacy &amp; Security &gt; Location Services &gt; make sure the TOP toggle is ON &gt; then Safari Websites &gt; While Using the App.</p>
   <div class="row">
-    <button class="btn ghost" id="gpsDismiss">OK, I'll drag the pin</button>
+    <button class="btn ghost" id="gpsDismiss">OK, I'll place the pin</button>
     <button class="btn primary" id="gpsRetry">Retry GPS</button>
   </div>
 </div>
@@ -176,7 +190,7 @@
 <div id="hint"><div class="box">
   <h2>How this works</h2>
   <p><b>Already on the map:</b> PRELOAD_NOTE Hollow pins are shops nobody has visited yet. Tap one to see it, then Add prices.<br><br>
-  <b>Adding a shop:</b> stand at the shop, tap <b>+ Shop</b>. The pin uses your GPS. If the shop is not on Google Maps or the pin is off, drag the map so the pin sits exactly on it. Tap Next, fill name, area and cement prices, Save.<br><br>
+  <b>Adding a shop:</b> tap <b>+ Shop</b>. A pin appears - drag it with your finger, or tap the map, so it sits exactly on the shop. Use the search box to jump to a landmark. Tap Confirm pin, fill name, area and cement prices, Save.<br><br>
   <b>Your location:</b> allow location when the phone asks. The blue dot follows you. The round button turns follow-me on or off. If GPS fails, everything still works by dragging the map.<br><br>
   <b>Sites:</b> add construction sites with <b>+ Site</b>. Tap any site pin to see its nearest shops.<br><br>
   Everything saves on this phone automatically. Use <b>Export</b> to back up or share the data.</p>
@@ -348,33 +362,85 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
 
   /* ---------- place mode ---------- */
   var crosshair=document.getElementById("crosshair"), placebar=document.getElementById("placebar"), fabs=document.getElementById("fabs");
+  var placeMarker=null;
+  function pinIcon(color){
+    return L.divIcon({className:"",iconSize:[34,38],iconAnchor:[17,34],html:'<div style="width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);background:'+color+';"></div>'});
+  }
   function startPlace(type){
     placing={type:type};
-    crosshair.style.display="block";
-    document.getElementById("crossPin").style.background = type==="shop" ? "#0d9488" : "#ea580c";
+    crosshair.style.display="none";
+    var color=type==="shop" ? "#0d9488" : "#ea580c";
     document.getElementById("placeHint").textContent = type==="shop"
-      ? "Move the map so the pin sits exactly on the shop, then tap Next."
-      : "Move the map so the pin sits exactly on the site, then tap Next.";
+      ? "Drag the pin with your finger, or tap the map, so it sits exactly on the shop. Then tap Confirm pin."
+      : "Drag the pin with your finger, or tap the map, so it sits exactly on the site. Then tap Confirm pin.";
     placebar.style.display="block"; fabs.style.display="none";
     map.closePopup();
+    placeMarker=L.marker(map.getCenter(),{draggable:true,autoPan:true,icon:pinIcon(color)}).addTo(map);
   }
   function endPlace(){
     placing=null; crosshair.style.display="none"; placebar.style.display="none"; fabs.style.display="flex";
+    if(placeMarker){ map.removeLayer(placeMarker); placeMarker=null; }
   }
+  map.on("click",function(e){
+    hideRes();
+    if(placing&&placeMarker){ placeMarker.setLatLng(e.latlng); }
+  });
   document.getElementById("addShopBtn").onclick=function(){startPlace("shop");};
   document.getElementById("addSiteBtn").onclick=function(){startPlace("site");};
   document.getElementById("cancelPlace").onclick=endPlace;
   document.getElementById("placeGps").onclick=function(){
-    if(myPos){ map.setView(myPos, Math.max(map.getZoom(),17)); toast("Pin moved to your GPS position"); }
-    else locateOnce(function(){ toast("Pin moved to your GPS position"); });
+    if(myPos){ map.setView(myPos, Math.max(map.getZoom(),17)); if(placeMarker) placeMarker.setLatLng(myPos); toast("Pin moved to your GPS position"); }
+    else locateOnce(function(){ if(placeMarker&&myPos) placeMarker.setLatLng(myPos); toast("Pin moved to your GPS position"); });
   };
   var pendingPrefill=null;
   document.getElementById("placeNext").onclick=function(){
-    var c=map.getCenter(), type=placing.type;
+    if(!placing||!placeMarker) return;
+    var ll=placeMarker.getLatLng(), type=placing.type;
     endPlace();
-    if(type==="shop"){ var pf=pendingPrefill; pendingPrefill=null; openShopForm(null,{lat:c.lat,lng:c.lng},pf); }
-    else openSiteForm(null,{lat:c.lat,lng:c.lng});
+    if(type==="shop"){ var pf=pendingPrefill; pendingPrefill=null; openShopForm(null,{lat:ll.lat,lng:ll.lng},pf); }
+    else openSiteForm(null,{lat:ll.lat,lng:ll.lng});
   };
+
+  /* ---------- search / paste-to-place ---------- */
+  var searchIn=document.getElementById("searchIn"), searchRes=document.getElementById("searchRes");
+  function hideRes(){ searchRes.style.display="none"; searchRes.innerHTML=""; }
+  function goTo(lat,lng,label){
+    hideRes();
+    map.setView([lat,lng],17,{animate:true});
+    if(placing&&placeMarker){ placeMarker.setLatLng([lat,lng]); toast("Pin moved to "+label); }
+    else toast(label);
+  }
+  function parseLatLng(t){
+    var m=t.match(/^\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})\s*$/);
+    if(m){ var la=+m[1], lo=+m[2]; if(Math.abs(la)<=90&&Math.abs(lo)<=180) return [la,lo]; }
+    return null;
+  }
+  function parseGmaps(t){
+    var m=t.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/)||t.match(/[?&](?:q|ll|destination)=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/);
+    if(m){ var la=+m[1], lo=+m[2]; if(Math.abs(la)<=90&&Math.abs(lo)<=180) return [la,lo]; }
+    return null;
+  }
+  function doSearch(){
+    var t=searchIn.value.trim();
+    if(!t) return;
+    var ll=parseLatLng(t)||parseGmaps(t);
+    if(ll){ goTo(ll[0],ll[1],"that spot"); return; }
+    var q=t.toLowerCase().indexOf("ghaziabad")>=0?t:(t+", Ghaziabad");
+    searchRes.innerHTML='<div class="sritem">Searching...</div>'; searchRes.style.display="block";
+    fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=in&viewbox=77.35,28.74,77.55,28.60&q="+encodeURIComponent(q))
+      .then(function(r){ return r.json(); })
+      .then(function(list){
+        if(!list.length){ searchRes.innerHTML='<div class="sritem">Nothing found. Try a nearby landmark or colony name.</div>'; return; }
+        searchRes.innerHTML=list.map(function(x,i){ return '<div class="sritem" data-i="'+i+'">'+esc(x.display_name)+'</div>'; }).join("");
+        searchRes.querySelectorAll(".sritem").forEach(function(el){
+          el.onclick=function(){ var x=list[+el.getAttribute("data-i")]; goTo(+x.lat,+x.lon,x.display_name.split(",")[0]); };
+        });
+      })
+      .catch(function(){ searchRes.innerHTML='<div class="sritem">Search failed - check the internet connection.</div>'; });
+  }
+  document.getElementById("searchGo").onclick=doSearch;
+  searchIn.addEventListener("keydown",function(e){ if(e.key==="Enter") doSearch(); });
+  map.on("dragstart",hideRes);
 
   /* ---------- live location ---------- */
   function drawMe(lat,lng,acc,heading){
@@ -399,7 +465,18 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
     }
     if(follow && !placing) map.setView(myPos, Math.max(map.getZoom(),17), {animate:true});
   }
-  function showGpsMsg(){ document.getElementById("gpsmsg").style.display="block"; }
+  function geoErrText(e){
+    if(!e) return "No location support in this browser - open the link in Safari.";
+    if(e.code===1) return "Error 1, permission denied: the phone is blocking location for this site. Fix it in Settings as below, then Retry.";
+    if(e.code===2) return "Error 2, position unavailable: the phone could not get a fix. Check Location Services is ON, or step into the open.";
+    if(e.code===3) return "Error 3, timed out: GPS took too long. Step into the open and Retry.";
+    return "Location error: "+(e.message||("code "+e.code));
+  }
+  function showGpsMsg(e){
+    var d=document.getElementById("gpsErrDetail");
+    if(d) d.textContent = e?geoErrText(e):"";
+    document.getElementById("gpsmsg").style.display="block";
+  }
   function hideGpsMsg(){ document.getElementById("gpsmsg").style.display="none"; }
   function locateOnce(cb){
     if(!navigator.geolocation){ showGpsMsg(); return; }
@@ -407,17 +484,35 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
       hideGpsMsg();
       drawMe(p.coords.latitude,p.coords.longitude,p.coords.accuracy,p.coords.heading);
       if(cb) cb();
-    }, function(){ showGpsMsg(); }, {enableHighAccuracy:true, timeout:12000});
+    }, function(e){
+      if(e && (e.code===2||e.code===3)){
+        navigator.geolocation.getCurrentPosition(function(p){
+          hideGpsMsg();
+          drawMe(p.coords.latitude,p.coords.longitude,p.coords.accuracy,p.coords.heading);
+          if(cb) cb();
+        }, function(e2){ showGpsMsg(e2); }, {enableHighAccuracy:false, timeout:25000, maximumAge:60000});
+      } else showGpsMsg(e);
+    }, {enableHighAccuracy:true, timeout:15000, maximumAge:0});
   }
   function startWatch(){
     if(!navigator.geolocation) return;
     if(watchId!=null) return;
+    var high=true;
     watchId=navigator.geolocation.watchPosition(function(p){
       hideGpsMsg();
       drawMe(p.coords.latitude,p.coords.longitude,p.coords.accuracy,p.coords.heading);
-    }, function(){ /* silent: the one-shot locate shows the panel */ }, {enableHighAccuracy:true, maximumAge:5000, timeout:20000});
+    }, function(e){
+      if(e && (e.code===2||e.code===3) && high){
+        high=false;
+        navigator.geolocation.clearWatch(watchId);
+        watchId=navigator.geolocation.watchPosition(function(p){
+          hideGpsMsg();
+          drawMe(p.coords.latitude,p.coords.longitude,p.coords.accuracy,p.coords.heading);
+        }, function(e2){ showGpsMsg(e2); }, {enableHighAccuracy:false, maximumAge:30000, timeout:30000});
+      } else showGpsMsg(e);
+    }, {enableHighAccuracy:true, maximumAge:5000, timeout:20000});
   }
-  document.getElementById("gpsRetry").onclick=function(){ hideGpsMsg(); startWatch(); locateOnce(); };
+  document.getElementById("gpsRetry").onclick=function(){ hideGpsMsg(); if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; } startWatch(); locateOnce(); };
   document.getElementById("gpsDismiss").onclick=hideGpsMsg;
   var gpsBtn=document.getElementById("gpsBtn");
   gpsBtn.onclick=function(){
@@ -635,7 +730,7 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
       prices:(sh.prices&&sh.prices.length?sh.prices:[{brand:"",price:""}]),
       notes:sh.notes||"",addr:sh.addr||"",gurl:sh.gurl||"",src:sh.src||null};
     if(sh.lat&&sh.lng){ openShopForm(null,{lat:Number(sh.lat),lng:Number(sh.lng)},pre); }
-    else { pendingPrefill=pre; startPlace("shop"); if(sh.hintLat&&sh.hintLng) map.setView([Number(sh.hintLat),Number(sh.hintLng)],17); toast("Drag the map so the pin sits on the shop, then tap Next"); }
+    else { pendingPrefill=pre; if(sh.hintLat&&sh.hintLng) map.setView([Number(sh.hintLat),Number(sh.hintLng)],17); startPlace("shop"); toast("Drag the pin onto the shop, then tap Confirm pin"); }
   }
   function importPayload(d){
     var shops=d.shops||(d.name?[d]:[]), sites=d.sites||[];
@@ -768,4 +863,4 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
 })();
 </script>
 </body>
-  </html>
+                               </html>
