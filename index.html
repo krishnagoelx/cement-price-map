@@ -205,10 +205,17 @@ var PRELOADED = [{"id":"pre-1","name":"Amit Traders","area":"Govindpuram","lat":
 
   var map = L.map("map", {zoomControl:false, attributionControl:true})
     .setView(state.view || GHAZIABAD, state.zoom || 14);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-    maxZoom:20, subdomains:"abcd",
-    attribution:"&copy; OpenStreetMap &copy; CARTO"
-  }).addTo(map);
+  var baseStreet = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom:19, attribution:"Tiles &copy; Esri &copy; OpenStreetMap contributors"
+  });
+  var baseSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom:19, attribution:"Tiles &copy; Esri, Maxar, Earthstar Geographics"
+  });
+  var baseOsm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom:19, attribution:"&copy; OpenStreetMap contributors"
+  });
+  baseStreet.addTo(map);
+  L.control.layers({"Street":baseStreet, "Satellite":baseSat, "Simple":baseOsm}, null, {position:"topleft", collapsed:true}).addTo(map);
 
   function load(){
     try{
